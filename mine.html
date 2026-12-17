@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>C-LAB 圖書館｜我的借閱</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f0e9,#131312);--ink:light-dark(#121212,#efede6);--mute:light-dark(#5b5953,#aaa79e);--soft:light-dark(#d6d2c6,#34332f);--card:light-dark(#fbfaf5,#1c1c1a);--acc:light-dark(#4f6178,#a9b7cc);--off:light-dark(#c8341a,#ff8f73)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:28px 20px 80px}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 0 6px}
+.top a{color:var(--ink);font-weight:700}
+h1{font-size:32px;margin:0}
+.lead{color:var(--mute);margin:0 0 22px}
+label{display:block;font-weight:700;margin:12px 0 4px}
+input[type=text],input[type=password]{width:100%;max-width:320px;min-height:46px;border:2px solid var(--ink);background:var(--card);color:var(--ink);font:inherit;font-size:17px;padding:6px 12px}
+.rem{font-weight:400;display:flex;gap:8px;align-items:center;margin-top:14px}
+button{min-height:46px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);font:inherit;font-weight:700;padding:0 18px;cursor:pointer}
+button.ghost{background:var(--card);color:var(--ink)}
+button:disabled{opacity:.5;cursor:default}
+.panel{border:2px solid var(--ink);background:var(--card);padding:18px;margin:0 0 20px}
+.panel h2{font-size:18px;margin:0 0 10px}
+.msg{font-weight:700;margin:10px 0 0;min-height:1.6em}
+.err{color:var(--off)}
+.who{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 18px}
+.who b{font-size:22px}
+.figs{display:flex;gap:28px;margin:0 0 20px;flex-wrap:wrap}
+.figs b{font-size:30px;display:block;line-height:1.1}
+.figs span{color:var(--mute);font-size:14px}
+ul.loans{list-style:none;margin:0;padding:0}
+ul.loans li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--soft);align-items:baseline}
+ul.loans li:last-child{border-bottom:0}
+ul.loans a{color:var(--ink);text-decoration:none}
+ul.loans a:hover{text-decoration:underline}
+ul.loans small{color:var(--mute);white-space:nowrap;font-size:14px}
+li.late a,li.late small{color:var(--off);font-weight:700}
+li.soon small{color:var(--acc);font-weight:700}
+li.pend small{color:var(--acc)}
+.empty{color:var(--mute);margin:0}
+.note{color:var(--mute);font-size:14px;margin:12px 0 0}
+#app[hidden],#login[hidden]{display:none}
+@media(max-width:520px){ul.loans li{flex-direction:column;gap:2px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><h1>我的借閱</h1><a href="./">← 回圖書館首頁</a></div>
+  <p class="lead">查看你借了哪些館藏、什麼時候到期，以及過去的借閱紀錄。</p>
+
+  <form class="panel" id="login" hidden>
+    <h2>登入</h2>
+    <label for="code">代號</label><input type="text" id="code" autocomplete="username" autocapitalize="characters">
+    <label for="pin">借閱碼</label><input type="password" id="pin" inputmode="numeric" autocomplete="current-password">
+    <label class="rem"><input type="checkbox" id="rem"> 在這台裝置記住我（只在自己的手機或電腦勾選）</label>
+    <p style="margin:16px 0 0"><button>查詢</button></p>
+    <p class="msg" id="lmsg" role="status"></p>
+    <p class="note">代號和借閱碼在圖書館寄給你的信裡。忘記時請洽圖書館管理員。</p>
+  </form>
+
+  <div id="app" hidden>
+    <div class="who"><span><b id="who-name"></b>　<span id="who-code" style="color:var(--mute)"></span></span>
+      <span><button class="ghost" id="reload" type="button">重新整理</button> <button class="ghost" id="logout" type="button">登出</button></span></div>
+    <div class="figs">
+      <div><b id="n-out">0</b><span>借閱中</span></div>
+      <div><b id="n-left">0</b><span>還可以借</span></div>
+      <div><b id="n-hist">0</b><span>已歸還</span></div>
+    </div>
+    <section class="panel"><h2>借閱中</h2><ul class="loans" id="out"></ul>
+      <p class="note">還書：把書放進圖書室的還書箱，用手機掃箱子上的 QR code，選書、拍照就完成。</p></section>
+    <section class="panel"><h2>借閱紀錄</h2><ul class="loans" id="hist"></ul></section>
+    <p class="msg" id="amsg" role="status"></p>
+  </div>
+</div>
+<script src="config.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const API = String((window.LIBRARY_CONFIG || {}).borrowApiUrl || '').trim();
+const BAD_LOGIN = /借閱碼不正確|登入已失效/;
+let me = null;
+// 和首頁共用「記住我」：只存系統發的登入憑證，不存借閱碼
+try { me = JSON.parse(localStorage.getItem('clab-me') || 'null'); } catch (e) {}
+if (me && !me.token) me = null;
+const save = () => { try { me ? localStorage.setItem('clab-me', JSON.stringify(me)) : localStorage.removeItem('clab-me'); } catch (e) {} };
+let pinOnce = null; // 沒勾記住我時，只在這個分頁的記憶體裡暫存，重新整理就要重新輸入
+
+async function api(body) {
+  const r = await fetch(API, { method: 'POST', body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!d.ok) throw new Error(d.error || '發生錯誤');
+  return d;
+}
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const daysTo = ymd => Math.round((new Date(ymd + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 86400000);
+const bookLink = (id, title) => `<a href="./#book=${encodeURIComponent(id)}">${esc(id)}《${esc(title)}》</a>`;
+
+function show(d) {
+  $('login').hidden = true; $('app').hidden = false;
+  $('who-name').textContent = d.name; $('who-code').textContent = d.code;
+  const pend = d.pending || [], hist = d.history || [];
+  $('n-out').textContent = d.loans.length;
+  $('n-left').textContent = Math.max(0, d.limit - d.loans.length);
+  $('n-hist').textContent = hist.length;
+  const out = d.loans.slice().sort((a, b) => a.due.localeCompare(b.due)).map(l => {
+    const n = daysTo(l.due);
+    const cls = n < 0 ? 'late' : n <= 3 ? 'soon' : '';
+    const txt = n < 0 ? `已逾期 ${-n} 天（${l.due} 到期）` : n === 0 ? `今天到期` : `${l.due} 到期，還有 ${n} 天`;
+    return `<li class="${cls}">${bookLink(l.id, l.title)}<small>${txt}</small></li>`;
+  }).concat(pend.map(l => `<li class="pend">${bookLink(l.id, l.title)}<small>已放進還書箱，等管理員確認</small></li>`));
+  $('out').innerHTML = out.length ? out.join('') : '<li><p class="empty">目前沒有借閱中的館藏。<a href="./" style="color:var(--ink);font-weight:700">去找書 →</a></p></li>';
+  $('hist').innerHTML = hist.length
+    ? hist.map(l => `<li>${bookLink(l.id, l.title)}<small>${esc(l.out)} 借・${esc(l.back)} 還</small></li>`).join('')
+    : '<li><p class="empty">還沒有歸還過的紀錄。</p></li>';
+}
+
+async function load(c, msgEl) {
+  msgEl.className = 'msg'; msgEl.textContent = '查詢中…';
+  try {
+    const d = await api({ action: 'mine', history: true, ...c });
+    if (c.remember && d.token) { me = { code: d.code, name: d.name, token: d.token }; save(); }
+    else if (me) { me.name = d.name; save(); }
+    msgEl.textContent = '';
+    show(d);
+    return true;
+  } catch (e) {
+    msgEl.className = 'msg err';
+    msgEl.textContent = e.message === 'Failed to fetch' ? '連不上借閱系統，請稍後再試。' : e.message;
+    if (BAD_LOGIN.test(e.message) && me) { me = null; save(); showLogin(); }
+    return false;
+  }
+}
+function showLogin() { $('app').hidden = true; $('login').hidden = false; $('code').focus(); }
+function creds() { return me ? { token: me.token } : pinOnce; }
+
+$('login').addEventListener('submit', async e => {
+  e.preventDefault();
+  const c = { code: $('code').value.trim().toUpperCase(), pin: $('pin').value.trim(), remember: $('rem').checked };
+  if (!c.code || !c.pin) { $('lmsg').className = 'msg err'; $('lmsg').textContent = '請輸入代號與借閱碼。'; return; }
+  const btn = e.target.querySelector('button'); btn.disabled = true;
+  if (await load(c, $('lmsg'))) { pinOnce = c.remember ? null : { code: c.code, pin: c.pin }; $('pin').value = ''; }
+  btn.disabled = false;
+});
+$('reload').addEventListener('click', () => { const c = creds(); if (c) load(c, $('amsg')); else showLogin(); });
+$('logout').addEventListener('click', () => {
+  const t = me && me.token; me = null; pinOnce = null; save();
+  if (t) api({ action: 'logout', token: t }).catch(() => {});
+  $('code').value = ''; $('rem').checked = false; $('lmsg').textContent = ''; showLogin();
+});
+
+if (!API) { $('login').hidden = false; $('login').innerHTML = '<p class="empty">借閱功能尚未開放。</p>'; }
+else if (me) { $('app').hidden = true; load({ token: me.token }, $('amsg')).then(ok => { if (!ok && !me) showLogin(); else if (!ok) { $('app').hidden = false; } }); }
+else showLogin();
+</script>
+</body>
+</html>
