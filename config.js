@@ -6,5 +6,5 @@ window.LIBRARY_CONFIG = {
   // Google Books API 金鑰（免費申請）。沒有金鑰時，Google 常常拒絕查詢，封面會變少。
   googleBooksApiKey: '',
   // 借閱系統（Google Apps Script 網頁應用程式）的網址，結尾是 /exec。留空時網站不顯示借閱功能。
-  borrowApiUrl: ''
+  borrowApiUrl: 'https://script.google.com/macros/s/AKfycbwqcZc7DigdzGdu4-Vk_nNxQ-2jr3K1cwsgpiar485jec7W2rDMxf-bhJIIBIMItVTJEQ/exec'
 };
