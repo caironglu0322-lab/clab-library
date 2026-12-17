@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>C-LAB 圖書館｜借閱管理</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f0e9,#131312);--ink:light-dark(#121212,#efede6);--mute:light-dark(#5b5953,#aaa79e);--soft:light-dark(#d6d2c6,#34332f);--card:light-dark(#fbfaf5,#1c1c1a);--acc:light-dark(#4f6178,#a9b7cc);--off:light-dark(#c8341a,#ff8f73)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:32px;margin:0 0 4px}
+.lead{color:var(--mute);margin:0 0 24px}
+input{min-height:46px;border:2px solid var(--ink);background:var(--card);color:var(--ink);font:inherit;font-size:17px;padding:6px 12px}
+button{min-height:46px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);font:inherit;font-weight:700;padding:0 18px;cursor:pointer}
+button.ghost{background:var(--card);color:var(--ink)}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.panel{border:2px solid var(--ink);background:var(--card);padding:18px;margin:0 0 20px}
+.panel h2{font-size:18px;margin:0 0 10px}
+.msg{font-weight:700;margin:10px 0 0;min-height:1.6em}
+.err{color:var(--off)}.ok{color:var(--acc)}
+.figs{display:flex;gap:28px;margin:0 0 16px;flex-wrap:wrap}
+.figs b{font-size:30px;display:block;line-height:1.1}
+.figs span{color:var(--mute);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--soft);vertical-align:top}
+th{border-bottom:2px solid var(--ink);font-size:13px;letter-spacing:.06em;color:var(--mute)}
+tr.late td{color:var(--off)}
+tr.late td:nth-child(6){font-weight:700}
+.tabs{display:flex;gap:8px;margin:0 0 12px}
+.tabs button[aria-pressed=false]{background:var(--card);color:var(--ink)}
+#app[hidden],#login[hidden]{display:none}
+.pend{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.pc{border:2px solid var(--ink);background:var(--bg);padding:10px;display:flex;flex-direction:column;gap:6px}
+.pc .ph{aspect-ratio:4/3;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px;overflow:hidden;cursor:zoom-in}
+.pc .ph img{width:100%;height:100%;object-fit:cover}
+.pc b{font-size:15px}.pc small{color:var(--mute);font-size:13px}
+.pc .row button{flex:1;min-height:40px;padding:0 8px}
+.pc button.no{background:var(--card);color:var(--off);border-color:var(--off)}
+#zoom{position:fixed;inset:0;background:rgba(10,10,10,.8);display:none;align-items:center;justify-content:center;z-index:20;padding:16px;cursor:zoom-out}
+#zoom.on{display:flex}#zoom img{max-width:100%;max-height:100%}
+details.panel summary{font-weight:700;cursor:pointer;min-height:32px}
+#qr{background:#fff;padding:16px;display:inline-block;margin-top:12px}
+.qrcap{font-weight:700;font-size:18px;margin:8px 0 0}
+@media(max-width:640px){th:nth-child(5),td:nth-child(5){display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>借閱管理</h1>
+  <p class="lead">C-LAB 圖書館管理員專用。借閱人名冊、借閱紀錄與設定都在「C-LAB 圖書館借閱管理（不公開）」試算表。</p>
+
+  <form class="panel" id="login">
+    <h2>管理員登入</h2>
+    <div class="row"><input type="password" id="pw" placeholder="管理密碼" autocomplete="current-password" required><button>登入</button></div>
+    <p class="msg" id="lmsg" role="status"></p>
+  </form>
+
+  <div id="app" hidden>
+    <form class="panel" id="ret">
+      <h2>還書</h2>
+      <p style="margin:0 0 10px;color:var(--mute)">從還書箱拿出書，輸入或掃描登錄號後按「歸還」。可一次輸入多個，用空白或逗號分開。</p>
+      <div class="row"><input id="rid" placeholder="例如 A0123" autocomplete="off" style="flex:1;min-width:200px"><button>歸還</button></div>
+      <p class="msg" id="rmsg" role="status"></p>
+    </form>
+
+    <section class="panel" id="pend-p">
+      <h2>待核對（同事自助還書）<span id="n-pend" style="color:var(--off)"></span></h2>
+      <p style="margin:0 0 12px;color:var(--mute)">打開還書箱，對照照片確認書在箱子裡就按「確認收到」，書會恢復在架上。找不到就按「沒找到」，系統會改回借出中並寄信給借閱人。</p>
+      <div class="row" style="margin-bottom:12px"><button class="ghost" id="ok-all" type="button">全部確認收到</button></div>
+      <div class="pend" id="pend"></div>
+      <p class="msg" id="pmsg" role="status"></p>
+    </section>
+    <div class="figs"><div><b id="n-all">–</b><span>件借出中</span></div><div><b id="n-late">–</b><span>件已逾期</span></div><div><b id="n-ppl">–</b><span>位借閱人</span></div></div>
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <div class="tabs" role="group"><button id="t-all" aria-pressed="true" type="button">全部借出</button><button id="t-late" aria-pressed="false" type="button">只看逾期</button></div>
+      <div class="row"><input id="filt" placeholder="篩選姓名、登錄號、題名" style="min-width:220px"><button class="ghost" id="reload" type="button">重新整理</button></div>
+    </div>
+    <table><thead><tr><th>登錄號</th><th>題名</th><th>借閱人</th><th>代號</th><th>借出</th><th>到期</th><th></th></tr></thead><tbody id="tb"></tbody></table>
+    <p id="empty" class="lead" hidden style="margin-top:16px">沒有符合的借閱。</p>
+    <details class="panel" style="margin-top:28px"><summary>還書箱 QR code（列印貼在還書箱上）</summary>
+      <p style="margin:8px 0 0;color:var(--mute)">同事用手機相機掃這個 QR code，會打開自助還書頁。想讓舊的 QR code 失效，就到試算表「設定」分頁改「還書箱代碼」，再回來重新列印。</p>
+      <div id="qr"></div><p class="qrcap">還書請掃我：放進箱子 → 掃描 → 拍書背照片</p><p id="qrurl" style="font-size:13px;color:var(--mute);overflow-wrap:anywhere"></p>
+      <p style="font-size:14px">每本書的 QR 貼紙：<a href="labels.html">列印館藏 QR 貼紙</a></p>
+    </details>
+  </div>
+  <div id="zoom"><img alt="還書照片放大"></div>
+</div>
+<script src="config.js"></script>
+<script src="qrcode.min.js"></script>
+<script>
+const API = String((window.LIBRARY_CONFIG || {}).borrowApiUrl || '').trim();
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let at = sessionStorage.getItem('clab-admin-at') || '', data = null, onlyLate = false;
+try { sessionStorage.removeItem('clab-admin'); } catch (e) {}
+async function api(body) {
+  if (!API) throw new Error('config.js 還沒有填 borrowApiUrl');
+  const r = await fetch(API, { method: 'POST', body: JSON.stringify(Object.assign({ at }, body)) });
+  const d = await r.json();
+  if (!d.ok) {
+    if (/登入已過期/.test(d.error || '')) { at = ''; sessionStorage.removeItem('clab-admin-at'); $('login').hidden = false; $('app').hidden = true; }
+    throw new Error(d.error || '發生錯誤');
+  }
+  return d;
+}
+async function refresh() {
+  data = await api({ action: 'adminList' });
+  draw();
+}
+function draw() {
+  const q = $('filt').value.trim().toLowerCase();
+  const list = data.loans.filter(l => (!onlyLate || l.overdue) && (!q || [l.id, l.title, l.name, l.code].join(' ').toLowerCase().includes(q)))
+    .sort((a, b) => a.due.localeCompare(b.due));
+  $('n-all').textContent = data.loans.length;
+  $('n-late').textContent = data.loans.filter(l => l.overdue).length;
+  $('n-ppl').textContent = new Set(data.loans.map(l => l.code)).size;
+  $('tb').innerHTML = list.map(l => `<tr class="${l.overdue ? 'late' : ''}"><td>${esc(l.id)}</td><td>${esc(l.title)}</td><td>${esc(l.name)}</td><td>${esc(l.code)}</td><td>${esc(l.out)}</td><td>${esc(l.due)}${l.overdue ? '（逾期）' : ''}</td><td><button class="ghost" data-ret="${esc(l.id)}">歸還</button></td></tr>`).join('');
+  $('empty').hidden = !!list.length;
+  const P = data.pending || [];
+  $('pend-p').hidden = !P.length;
+  $('n-pend').textContent = P.length ? `　${P.length} 件` : '';
+  $('pend').innerHTML = P.map(l => `<div class="pc"><div class="ph" data-photo="${esc(l.photo)}">載入照片中…</div><b>${esc(l.id)}《${esc(l.title)}》</b><small>${esc(l.name)}（${esc(l.code)}）・${esc(l.at)} 自助歸還</small><div class="row"><button data-ok="${esc(l.loan)}" type="button">確認收到</button><button class="no" data-no="${esc(l.loan)}" type="button">沒找到</button></div></div>`).join('');
+  document.querySelectorAll('.ph[data-photo]').forEach(loadPhoto);
+  if (data.box && !qrDone) {
+    const url = location.href.replace(/admin\.html.*$/, '').replace(/[#?].*$/, '').replace(/\/?$/, '/') + 'index.html#ret=' + encodeURIComponent(data.box);
+    $('qrurl').textContent = url;
+    if (window.QRCode) new QRCode($('qr'), { text: url, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+    qrDone = true;
+  }
+}
+let qrDone = false;
+const photos = {};
+async function loadPhoto(el) {
+  const id = el.dataset.photo; if (!id) { el.textContent = '沒有照片'; return; }
+  try {
+    if (!photos[id]) photos[id] = (await api({ action: 'photo', file: id })).src;
+    el.innerHTML = `<img src="${esc(photos[id])}" alt="還書照片">`;
+  } catch (e) { el.textContent = '照片載入失敗'; }
+}
+async function confirmLoans(loans, found) {
+  $('pmsg').className = 'msg'; $('pmsg').textContent = '處理中…';
+  try {
+    const d = await api({ action: 'confirm', loans, found });
+    $('pmsg').className = 'msg ok'; $('pmsg').textContent = found ? `已確認 ${d.done.join('、')}，已恢復在架上。` : `${d.done.join('、')} 已改回借出中，並寄信通知借閱人。`;
+    await refresh();
+  } catch (e) { $('pmsg').className = 'msg err'; $('pmsg').textContent = e.message; }
+}
+async function giveBack(ids, msgEl) {
+  msgEl.className = 'msg'; msgEl.textContent = '處理中…';
+  try {
+    const d = await api({ action: 'return', ids });
+    msgEl.className = 'msg ok'; msgEl.textContent = `已歸還 ${d.returned.join('、')}，已寄信通知借閱人。`;
+    await refresh();
+  } catch (e) { msgEl.className = 'msg err'; msgEl.textContent = e.message; }
+}
+$('login').addEventListener('submit', async e => {
+  e.preventDefault(); $('lmsg').className = 'msg'; $('lmsg').textContent = '登入中…';
+  try { at = (await api({ action: 'adminLogin', pw: $('pw').value })).at; $('pw').value = ''; sessionStorage.setItem('clab-admin-at', at); await refresh(); $('login').hidden = true; $('app').hidden = false; $('rid').focus(); }
+  catch (err) { $('lmsg').className = 'msg err'; $('lmsg').textContent = err.message; }
+});
+$('ret').addEventListener('submit', e => {
+  e.preventDefault();
+  const ids = $('rid').value.split(/[\s,，、]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
+  if (ids.length) giveBack(ids, $('rmsg')).then(() => { $('rid').value = ''; $('rid').focus(); });
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-ret]'); if (b) { b.disabled = true; giveBack([b.dataset.ret], $('rmsg')); }
+  const ok = e.target.closest('[data-ok]'); if (ok) { ok.disabled = true; confirmLoans([ok.dataset.ok], true); }
+  const no = e.target.closest('[data-no]'); if (no) { no.disabled = true; confirmLoans([no.dataset.no], false); }
+  if (e.target.id === 'ok-all' && data) confirmLoans((data.pending || []).map(l => l.loan), true);
+  const ph = e.target.closest('.ph img'); if (ph) { $('zoom').querySelector('img').src = ph.src; $('zoom').classList.add('on'); }
+  if (e.target.closest('#zoom')) $('zoom').classList.remove('on');
+  if (e.target.id === 't-all' || e.target.id === 't-late') { onlyLate = e.target.id === 't-late'; $('t-all').setAttribute('aria-pressed', !onlyLate); $('t-late').setAttribute('aria-pressed', onlyLate); draw(); }
+  if (e.target.id === 'reload') refresh().catch(err => alert(err.message));
+});
+$('filt').addEventListener('input', () => data && draw());
+if (at) refresh().then(() => { $('login').hidden = true; $('app').hidden = false; }).catch(() => { at = ''; sessionStorage.removeItem('clab-admin-at'); });
+</script>
+</body>
+</html>
