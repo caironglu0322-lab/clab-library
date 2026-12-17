@@ -945,9 +945,10 @@ function remember(c, d) {
 }
 function loanList(d) {
   const pend = d.pending || [];
-  if (!d.loans.length && !pend.length) return '<p class="lead" style="margin-top:14px">目前沒有借閱中的館藏。</p>';
+  if (!d.loans.length && !pend.length) return '<p class="lead" style="margin-top:14px">目前沒有借閱中的館藏。<a href="mine.html" style="color:var(--ink);font-weight:700">看過去的借閱紀錄 →</a></p>';
   return `<ul>${d.loans.map(l => `<li class="${l.overdue ? 'late' : ''}"><span>${esc(l.id)}《${esc(l.title)}》</span><small>${l.overdue ? '已逾期・' : ''}${esc(l.due)} 到期</small></li>`).join('')}${pend.map(l => `<li class="pend"><span>${esc(l.id)}《${esc(l.title)}》</span><small>已歸還，待核對</small></li>`).join('')}</ul>
-    <p class="lead" style="margin-top:12px">已借 ${d.loans.length} / ${d.limit} 件。還書：把書放進圖書室的還書箱，用手機掃箱子上的 QR code，選書、拍照就完成了。</p>`;
+    <p class="lead" style="margin-top:12px">已借 ${d.loans.length} / ${d.limit} 件。還書：把書放進圖書室的還書箱，用手機掃箱子上的 QR code，選書、拍照就完成了。</p>
+    <p class="lead"><a href="mine.html" style="color:var(--ink);font-weight:700">打開我的借閱頁（含借閱紀錄）→</a></p>`;
 }
 /* ---------- self return ---------- */
 let BOX = '', retLoans = [], retPhoto = '';
