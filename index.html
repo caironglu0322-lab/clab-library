@@ -246,7 +246,7 @@ footer .wrap{grid-template-columns:minmax(0,1fr)}
 .bdlg h2{font-size:26px;padding-right:52px;margin:0 0 6px}
 .bdlg .lead{margin:0 0 16px;color:var(--mute);font-size:15px;line-height:1.7}
 .bdlg label{display:block;font-weight:700;font-size:14px;margin:12px 0 4px}
-.bdlg input[type=text],.bdlg input[type=password]{width:100%;box-sizing:border-box;min-height:46px;border:2px solid var(--ink);background:var(--card);color:var(--ink);font:inherit;font-size:18px;padding:6px 12px;letter-spacing:.06em}
+.bdlg input[type=text],.bdlg input[type=password],.bdlg input[type=email],.bdlg textarea{width:100%;box-sizing:border-box;min-height:46px;border:2px solid var(--ink);background:var(--card);color:var(--ink);font:inherit;font-size:18px;padding:6px 12px;letter-spacing:.06em}
 .bdlg .rem{display:flex;gap:8px;align-items:center;font-weight:500;margin-top:12px}
 .bdlg .act{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
 .bdlg .msg{margin:14px 0 0;font-weight:700;line-height:1.6}
@@ -256,6 +256,12 @@ footer .wrap{grid-template-columns:minmax(0,1fr)}
 .bdlg li{padding:10px 0;border-bottom:1px solid var(--soft);display:flex;justify-content:space-between;gap:12px;font-size:15px}
 .bdlg li small{color:var(--mute);white-space:nowrap}
 .bdlg li.late small{color:var(--off);font-weight:700}
+.bdlg textarea{font-size:16px;letter-spacing:0;min-height:80px;resize:vertical}
+.bdlg .opt{font-weight:500;color:var(--mute)}
+.bdlg .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.bdlg .newacc{margin:14px 0 0;font-size:14px;color:var(--mute)}
+.bdlg .newacc button{border:0;background:none;color:var(--acc);font:inherit;font-weight:700;cursor:pointer;padding:4px 0}
+.bdlg .fine{font-size:13px;color:var(--mute);line-height:1.6;margin:14px 0 0}
 .bdlg .who{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px;font-size:14px;color:var(--mute)}
 .bdlg .pend small{color:var(--acc);font-weight:700}
 .bdlg .pick{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--soft);font-weight:500;margin:0}
@@ -898,7 +904,34 @@ function loginFields() {
   if (me) return `<div class="who"><span>借閱人：<b>${esc(me.name || me.code)}</b>（${esc(me.code)}）</span><button id="b-swap" type="button">不是我</button></div>`;
   return `<label for="b-code">代號</label><input type="text" id="b-code" autocomplete="username" autocapitalize="characters">
     <label for="b-pin">借閱碼</label><input type="password" id="b-pin" inputmode="numeric" autocomplete="current-password">
-    <label class="rem"><input type="checkbox" id="b-rem"> 在這台裝置記住我（只在自己的手機或電腦勾選）</label>`;
+    <label class="rem"><input type="checkbox" id="b-rem"> 在這台裝置記住我（只在自己的手機或電腦勾選）</label>
+    <p class="newacc">還沒有借閱帳號？<button type="button" id="b-apply">線上申請 →</button></p>`;
+}
+/* ---------- apply for an account ---------- */
+function applyForm() {
+  openBo(`<h2 id="b-title">申請借閱帳號</h2><p class="lead">C-LAB 同仁填寫以下資料，管理員核准後，系統會把你的代號和借閱碼寄到這個信箱。</p>
+    <form id="a-form" novalidate>
+      <label for="a-name">姓名</label><input type="text" id="a-name" maxlength="30" autocomplete="name" required>
+      <label for="a-email">Email</label><input type="email" id="a-email" maxlength="100" autocomplete="email" inputmode="email" required>
+      <label for="a-dept">部門或單位</label><input type="text" id="a-dept" maxlength="40" autocomplete="organization-title" required>
+      <label for="a-note">備註 <span class="opt">（選填，例如實習期間、合作計畫）</span></label><textarea id="a-note" maxlength="200" rows="2"></textarea>
+      <div class="hp" aria-hidden="true"><label for="a-web">網站</label><input type="text" id="a-web" tabindex="-1" autocomplete="off"></div>
+      <div class="act"><button class="go" type="submit">送出申請</button><button class="tb-btn" type="button" id="b-cancel">取消</button></div>
+      <p class="msg" id="b-msg" role="status"></p>
+      <p class="fine">這些資料只給圖書館管理員審核和寄送借閱通知使用，不會顯示在網站上。未通過的申請會在 30 天後刪除。</p>
+    </form>`);
+}
+async function submitApply(f) {
+  const v = id => $(id).value.trim(), msg = $('b-msg'), btn = f.querySelector('[type=submit]');
+  const body = { action: 'apply', name: v('a-name'), email: v('a-email'), dept: v('a-dept'), note: v('a-note'), website: $('a-web').value };
+  const bad = !body.name ? '請填寫姓名。' : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email) ? '請填寫正確的 Email。' : !body.dept ? '請填寫部門或單位。' : '';
+  if (bad) { msg.className = 'msg err'; msg.textContent = bad; return; }
+  btn.disabled = true; msg.className = 'msg'; msg.textContent = '送出中…';
+  try {
+    await api(body);
+    openBo(`<h2 id="b-title">申請已送出</h2><p class="lead">謝謝！管理員核准後，代號和借閱碼會寄到 <b>${esc(body.email)}</b>。通常一到兩個工作天內會處理，沒收到的話請看看垃圾郵件匣，或直接洽圖書館管理員。</p>
+      <div class="act"><button class="go" type="button" id="b-done">好</button></div>`);
+  } catch (e) { msg.className = 'msg err'; msg.textContent = e.message === 'Failed to fetch' ? '連不上借閱系統，請稍後再試。' : e.message; btn.disabled = false; }
 }
 function creds() {
   if (me) return { token: me.token };
@@ -1025,6 +1058,7 @@ async function submitMine(f) {
 document.addEventListener('submit', e => {
   if (e.target.id === 'b-form') { e.preventDefault(); submitBorrow(e.target); }
   if (e.target.id === 'm-form') { e.preventDefault(); submitMine(e.target); }
+  if (e.target.id === 'a-form') { e.preventDefault(); submitApply(e.target); }
   if (e.target.id === 'r-login') { e.preventDefault(); retStep1(e.target); }
   if (e.target.id === 'r-form') { e.preventDefault(); retSubmit(e.target); }
 });
@@ -1033,6 +1067,7 @@ document.addEventListener('click', e => {
   if (id === 'd-borrow') borrowForm(cur);
   else if (id === 'b-x' || id === 'bo' || id === 'b-cancel' || id === 'b-done') closeBo();
   else if (id === 'my-btn' || id === 'f-my') mineForm();
+  else if (id === 'b-apply' || id === 'f-apply') applyForm();
   else if (id === 'b-swap') {
     forget();
     const f = e.target.closest('form'); if (f.id === 'b-form') borrowForm(+f.dataset.i); else if (f.id === 'r-login') openReturn(BOX); else mineForm();
@@ -1040,7 +1075,7 @@ document.addEventListener('click', e => {
 });
 if (API) {
   $('my-btn').hidden = false;
-  $('borrow-note').innerHTML = `借書：打開館藏詳情按「借這本」，輸入代號與借閱碼。${LIMIT_TXT}。還書：把書放進圖書室的還書箱，用手機掃箱子上的 QR code，選書、拍照就完成。<button class="more-d" id="f-my">查看我的借閱 →</button>`;
+  $('borrow-note').innerHTML = `借書：打開館藏詳情按「借這本」，輸入代號與借閱碼。${LIMIT_TXT}。還書：把書放進圖書室的還書箱，用手機掃箱子上的 QR code，選書、拍照就完成。<button class="more-d" id="f-my">查看我的借閱 →</button>　<button class="more-d" id="f-apply">申請借閱帳號 →</button>`;
 }
 
 addEventListener('hashchange', () => {

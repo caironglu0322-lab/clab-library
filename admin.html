@@ -42,6 +42,14 @@ tr.late td:nth-child(6){font-weight:700}
 .pc button.no{background:var(--card);color:var(--off);border-color:var(--off)}
 #zoom{position:fixed;inset:0;background:rgba(10,10,10,.8);display:none;align-items:center;justify-content:center;z-index:20;padding:16px;cursor:zoom-out}
 #zoom.on{display:flex}#zoom img{max-width:100%;max-height:100%}
+.apps{display:grid;gap:12px}
+.ac{border:2px solid var(--ink);background:var(--bg);padding:12px 14px;display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:center}
+.ac b{font-size:17px}.ac small{color:var(--mute);font-size:13px;display:block}
+.ac .note{grid-column:1/-1;font-size:14px;margin:0;color:var(--ink)}
+.ac .row input{width:110px;min-height:40px;font-size:16px;text-transform:uppercase}
+.ac .row button{min-height:40px;padding:0 12px}
+.ac button.no{background:var(--card);color:var(--off);border-color:var(--off)}
+@media(max-width:640px){.ac{grid-template-columns:1fr}}
 details.panel summary{font-weight:700;cursor:pointer;min-height:32px}
 #qr{background:#fff;padding:16px;display:inline-block;margin-top:12px}
 .qrcap{font-weight:700;font-size:18px;margin:8px 0 0}
@@ -60,6 +68,13 @@ details.panel summary{font-weight:700;cursor:pointer;min-height:32px}
   </form>
 
   <div id="app" hidden>
+    <section class="panel" id="apps-p" hidden>
+      <h2>借閱帳號申請<span id="n-apps" style="color:var(--off)"></span></h2>
+      <p style="margin:0 0 12px;color:var(--mute)">確認是同事後按「核准」：系統會加進借閱人名冊，並把代號和借閱碼寄給對方。代號可以先改再核准。不認識或可疑的申請按「拒絕」，不會寄信給對方，30 天後自動刪除。</p>
+      <div class="apps" id="apps"></div>
+      <p class="msg" id="amsg" role="status"></p>
+    </section>
+
     <form class="panel" id="ret">
       <h2>還書</h2>
       <p style="margin:0 0 10px;color:var(--mute)">從還書箱拿出書，輸入或掃描登錄號後按「歸還」。可一次輸入多個，用空白或逗號分開。</p>
@@ -120,6 +135,16 @@ function draw() {
   $('n-ppl').textContent = new Set(data.loans.map(l => l.code)).size;
   $('tb').innerHTML = list.map(l => `<tr class="${l.overdue ? 'late' : ''}"><td>${esc(l.id)}</td><td>${esc(l.title)}</td><td>${esc(l.name)}</td><td>${esc(l.code)}</td><td>${esc(l.out)}</td><td>${esc(l.due)}${l.overdue ? '（逾期）' : ''}</td><td><button class="ghost" data-ret="${esc(l.id)}">歸還</button></td></tr>`).join('');
   $('empty').hidden = !!list.length;
+  const A = data.apps || [];
+  $('apps-p').hidden = !A.length && !$('amsg').textContent;
+  $('n-apps').textContent = A.length ? `　${A.length} 筆待審核` : '';
+  let nc = data.nextCode || '';
+  $('apps').innerHTML = A.map((a, k) => {
+    const sug = k ? bump(nc, k) : nc;
+    return `<div class="ac"><div><b>${esc(a.name)}</b>　${esc(a.dept)}<small>${esc(a.email)}・${esc(a.at)} 申請</small></div>
+      <div class="row"><label>代號 <input value="${esc(sug)}" data-code="${esc(a.app)}" maxlength="12" autocomplete="off" aria-label="${esc(a.name)} 的代號"></label><button type="button" data-approve="${esc(a.app)}">核准</button><button class="no" type="button" data-reject="${esc(a.app)}">拒絕</button></div>
+      ${a.note ? `<p class="note">備註：${esc(a.note)}</p>` : ''}</div>`;
+  }).join('') || '<p style="margin:0;color:var(--mute)">目前沒有待審核的申請。</p>';
   const P = data.pending || [];
   $('pend-p').hidden = !P.length;
   $('n-pend').textContent = P.length ? `　${P.length} 件` : '';
@@ -149,6 +174,23 @@ async function confirmLoans(loans, found) {
     await refresh();
   } catch (e) { $('pmsg').className = 'msg err'; $('pmsg').textContent = e.message; }
 }
+// 多筆申請時，依序建議 C001、C002…（實際以核准當下為準，重複會被擋下）
+function bump(code, n) { const m = String(code).match(/^(.*?)(\d+)$/); return m ? m[1] + String(Number(m[2]) + n).padStart(m[2].length, '0') : code; }
+async function decide(app, ok, btn) {
+  const msg = $('amsg'); msg.className = 'msg'; msg.textContent = '處理中…';
+  btn.closest('.ac').querySelectorAll('button').forEach(b => b.disabled = true);
+  try {
+    if (ok) {
+      const code = document.querySelector(`[data-code="${CSS.escape(app)}"]`).value.trim().toUpperCase();
+      const d = await api({ action: 'approve', app, code });
+      msg.className = 'msg ok'; msg.textContent = `已核准 ${d.name}，代號 ${d.code}，借閱碼已寄出。`;
+    } else {
+      const d = await api({ action: 'reject', app });
+      msg.className = 'msg ok'; msg.textContent = `已拒絕 ${d.done.join('、')} 的申請。`;
+    }
+    await refresh();
+  } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; btn.closest('.ac').querySelectorAll('button').forEach(b => b.disabled = false); }
+}
 async function giveBack(ids, msgEl) {
   msgEl.className = 'msg'; msgEl.textContent = '處理中…';
   try {
@@ -169,6 +211,8 @@ $('ret').addEventListener('submit', e => {
 });
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-ret]'); if (b) { b.disabled = true; giveBack([b.dataset.ret], $('rmsg')); }
+  const ap = e.target.closest('[data-approve]'); if (ap) decide(ap.dataset.approve, true, ap);
+  const rj = e.target.closest('[data-reject]'); if (rj) decide(rj.dataset.reject, false, rj);
   const ok = e.target.closest('[data-ok]'); if (ok) { ok.disabled = true; confirmLoans([ok.dataset.ok], true); }
   const no = e.target.closest('[data-no]'); if (no) { no.disabled = true; confirmLoans([no.dataset.no], false); }
   if (e.target.id === 'ok-all' && data) confirmLoans((data.pending || []).map(l => l.loan), true);
