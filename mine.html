@@ -42,7 +42,10 @@ li.soon small{color:var(--acc);font-weight:700}
 li.pend small{color:var(--acc)}
 .empty{color:var(--mute);margin:0}
 .note{color:var(--mute);font-size:14px;margin:12px 0 0}
-#app[hidden],#login[hidden]{display:none}
+[hidden]{display:none!important}
+button.link{background:none;border:0;color:var(--acc);padding:0 6px;min-height:46px}
+.note a{color:var(--ink);font-weight:700}
+.ok{color:var(--acc)}
 @media(max-width:520px){ul.loans li{flex-direction:column;gap:2px}}
 </style>
 </head>
@@ -53,17 +56,43 @@ li.pend small{color:var(--acc)}
 
   <form class="panel" id="login" hidden>
     <h2>登入</h2>
-    <label for="code">代號</label><input type="text" id="code" autocomplete="username" autocapitalize="characters">
-    <label for="pin">借閱碼</label><input type="password" id="pin" inputmode="numeric" autocomplete="current-password">
+    <label for="code">代號</label><input type="text" id="code" autocomplete="username" autocapitalize="characters" spellcheck="false">
+    <label for="pin">借閱碼</label><input type="password" id="pin" autocomplete="current-password" autocapitalize="off" spellcheck="false">
     <label class="rem"><input type="checkbox" id="rem"> 在這台裝置記住我（只在自己的手機或電腦勾選）</label>
-    <p style="margin:16px 0 0"><button>查詢</button></p>
+    <p style="margin:16px 0 0"><button>登入</button> <button class="link" type="button" id="to-forgot">忘記借閱碼？</button></p>
     <p class="msg" id="lmsg" role="status"></p>
-    <p class="note">代號和借閱碼在圖書館寄給你的信裡。忘記時請洽圖書館管理員。</p>
+    <p class="note">代號和借閱碼在圖書館寄給你的信裡。首頁借書、還書和這一頁用同一組登入，登入一次就好。還沒有帳號？<a href="./#apply">到首頁線上申請</a></p>
+  </form>
+
+  <form class="panel" id="forgotp" hidden>
+    <h2>忘記借閱碼</h2>
+    <p class="note" style="margin:0 0 4px">輸入你的代號或申請時填的 Email，系統會寄一個重設連結給你，30 分鐘內有效。</p>
+    <label for="who">代號或 Email</label><input type="text" id="who" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <p style="margin:16px 0 0"><button>寄重設連結</button> <button class="link" type="button" data-back>回登入</button></p>
+    <p class="msg" id="fmsg" role="status"></p>
+  </form>
+
+  <form class="panel" id="resetp" hidden>
+    <h2>設定新的借閱碼</h2>
+    <p class="note" style="margin:0 0 4px">新借閱碼請用 6–20 個英文字母或數字，大小寫有分。不要用 123456、生日這種好猜的組合。</p>
+    <label for="rnew">新借閱碼</label><input type="password" id="rnew" autocomplete="new-password" autocapitalize="off" spellcheck="false" maxlength="20">
+    <label for="rnew2">再輸入一次</label><input type="password" id="rnew2" autocomplete="new-password" autocapitalize="off" spellcheck="false" maxlength="20">
+    <p style="margin:16px 0 0"><button>設定</button> <button class="link" type="button" data-back>回登入</button></p>
+    <p class="msg" id="rmsg" role="status"></p>
   </form>
 
   <div id="app" hidden>
     <div class="who"><span><b id="who-name"></b>　<span id="who-code" style="color:var(--mute)"></span></span>
-      <span><button class="ghost" id="reload" type="button">重新整理</button> <button class="ghost" id="logout" type="button">登出</button></span></div>
+      <span><button class="ghost" id="reload" type="button">重新整理</button> <button class="ghost" id="to-chg" type="button">更換借閱碼</button> <button class="ghost" id="logout" type="button">登出</button></span></div>
+    <form class="panel" id="chg" hidden>
+      <h2>更換借閱碼</h2>
+      <p class="note" style="margin:0 0 4px">每個月最多可以更換 2 次，<b id="left"></b>。新借閱碼請用 6–20 個英文字母或數字，大小寫有分。換好後其他裝置的「記住我」會登出。</p>
+      <label for="cold">目前的借閱碼</label><input type="password" id="cold" autocomplete="current-password" autocapitalize="off" spellcheck="false">
+      <label for="cnew">新借閱碼</label><input type="password" id="cnew" autocomplete="new-password" autocapitalize="off" spellcheck="false" maxlength="20">
+      <label for="cnew2">再輸入一次</label><input type="password" id="cnew2" autocomplete="new-password" autocapitalize="off" spellcheck="false" maxlength="20">
+      <p style="margin:16px 0 0"><button>更換</button> <button class="link" type="button" id="chg-x">取消</button></p>
+      <p class="msg" id="cmsg" role="status"></p>
+    </form>
     <div class="figs">
       <div><b id="n-out">0</b><span>借閱中</span></div>
       <div><b id="n-left">0</b><span>還可以借</span></div>
@@ -82,12 +111,17 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const API = String((window.LIBRARY_CONFIG || {}).borrowApiUrl || '').trim();
 const BAD_LOGIN = /借閱碼不正確|登入已失效/;
+const ERR = e => e.message === 'Failed to fetch' ? '連不上借閱系統，請稍後再試。' : e.message;
+// 和首頁共用登入：勾「記住我」存在這台裝置（localStorage），沒勾只存在這個分頁（sessionStorage）。只存系統發的登入憑證，不存借閱碼
 let me = null;
-// 和首頁共用「記住我」：只存系統發的登入憑證，不存借閱碼
-try { me = JSON.parse(localStorage.getItem('clab-me') || 'null'); } catch (e) {}
+try { me = JSON.parse(localStorage.getItem('clab-me') || sessionStorage.getItem('clab-me') || 'null'); } catch (e) {}
 if (me && !me.token) me = null;
-const save = () => { try { me ? localStorage.setItem('clab-me', JSON.stringify(me)) : localStorage.removeItem('clab-me'); } catch (e) {} };
-let pinOnce = null; // 沒勾記住我時，只在這個分頁的記憶體裡暫存，重新整理就要重新輸入
+const save = () => {
+  try {
+    localStorage.removeItem('clab-me'); sessionStorage.removeItem('clab-me');
+    if (me) (me.keep === false ? sessionStorage : localStorage).setItem('clab-me', JSON.stringify(me));
+  } catch (e) {}
+};
 
 async function api(body) {
   const r = await fetch(API, { method: 'POST', body: JSON.stringify(body) });
@@ -98,10 +132,15 @@ async function api(body) {
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const daysTo = ymd => Math.round((new Date(ymd + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 86400000);
 const bookLink = (id, title) => `<a href="./#book=${encodeURIComponent(id)}">${esc(id)}《${esc(title)}》</a>`;
+const PANES = ['login', 'forgotp', 'resetp', 'app'];
+function pane(id) { PANES.forEach(p => { $(p).hidden = p !== id; }); const f = $(id).querySelector('input'); if (f && id !== 'app') f.focus(); }
+const say = (el, txt, cls) => { el.className = 'msg' + (cls ? ' ' + cls : ''); el.textContent = txt; };
+let pinLeft = null;
 
 function show(d) {
-  $('login').hidden = true; $('app').hidden = false;
+  pane('app');
   $('who-name').textContent = d.name; $('who-code').textContent = d.code;
+  if (d.pinLeft != null) pinLeft = d.pinLeft;
   const pend = d.pending || [], hist = d.history || [];
   $('n-out').textContent = d.loans.length;
   $('n-left').textContent = Math.max(0, d.limit - d.loans.length);
@@ -119,42 +158,113 @@ function show(d) {
 }
 
 async function load(c, msgEl) {
-  msgEl.className = 'msg'; msgEl.textContent = '查詢中…';
+  say(msgEl, '查詢中…');
   try {
     const d = await api({ action: 'mine', history: true, ...c });
-    if (c.remember && d.token) { me = { code: d.code, name: d.name, token: d.token }; save(); }
+    if (d.token) { me = { code: d.code, name: d.name, token: d.token, keep: !!c.remember }; save(); }
     else if (me) { me.name = d.name; save(); }
-    msgEl.textContent = '';
+    say(msgEl, '');
     show(d);
     return true;
   } catch (e) {
-    msgEl.className = 'msg err';
-    msgEl.textContent = e.message === 'Failed to fetch' ? '連不上借閱系統，請稍後再試。' : e.message;
-    if (BAD_LOGIN.test(e.message) && me) { me = null; save(); showLogin(); }
+    say(msgEl, ERR(e), 'err');
+    if (BAD_LOGIN.test(e.message) && me) { me = null; save(); pane('login'); say($('lmsg'), '登入已失效，請重新登入。', 'err'); }
     return false;
   }
 }
-function showLogin() { $('app').hidden = true; $('login').hidden = false; $('code').focus(); }
-function creds() { return me ? { token: me.token } : pinOnce; }
+const busy = (f, on) => f.querySelectorAll('button').forEach(b => { b.disabled = on; });
 
 $('login').addEventListener('submit', async e => {
   e.preventDefault();
-  const c = { code: $('code').value.trim().toUpperCase(), pin: $('pin').value.trim(), remember: $('rem').checked };
-  if (!c.code || !c.pin) { $('lmsg').className = 'msg err'; $('lmsg').textContent = '請輸入代號與借閱碼。'; return; }
-  const btn = e.target.querySelector('button'); btn.disabled = true;
-  if (await load(c, $('lmsg'))) { pinOnce = c.remember ? null : { code: c.code, pin: c.pin }; $('pin').value = ''; }
-  btn.disabled = false;
+  const rem = $('rem').checked;
+  const c = { code: $('code').value.trim().toUpperCase(), pin: $('pin').value.trim(), remember: rem, session: !rem };
+  if (!c.code || !c.pin) { say($('lmsg'), '請輸入代號與借閱碼。', 'err'); return; }
+  busy(e.target, true);
+  if (await load(c, $('lmsg'))) $('pin').value = '';
+  busy(e.target, false);
 });
-$('reload').addEventListener('click', () => { const c = creds(); if (c) load(c, $('amsg')); else showLogin(); });
+$('reload').addEventListener('click', () => { if (me) load({ token: me.token }, $('amsg')); else pane('login'); });
 $('logout').addEventListener('click', () => {
-  const t = me && me.token; me = null; pinOnce = null; save();
+  const t = me && me.token; me = null; save();
   if (t) api({ action: 'logout', token: t }).catch(() => {});
-  $('code').value = ''; $('rem').checked = false; $('lmsg').textContent = ''; showLogin();
+  $('code').value = ''; $('rem').checked = false; $('chg').hidden = true; say($('lmsg'), ''); say($('amsg'), ''); pane('login');
 });
 
+/* 忘記借閱碼 */
+$('to-forgot').addEventListener('click', () => { $('who').value = $('code').value.trim(); say($('fmsg'), ''); pane('forgotp'); });
+document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => { history.replaceState(null, '', location.pathname); pane('login'); }));
+$('forgotp').addEventListener('submit', async e => {
+  e.preventDefault();
+  const who = $('who').value.trim();
+  if (!who) { say($('fmsg'), '請輸入代號或 Email。', 'err'); return; }
+  busy(e.target, true); say($('fmsg'), '寄送中…');
+  try {
+    await api({ action: 'forgot', who });
+    say($('fmsg'), '如果這個代號或 Email 有借閱帳號，重設連結已經寄到帳號的信箱（30 分鐘內有效）。沒收到請看看垃圾郵件匣，或洽圖書館管理員。', 'ok');
+  } catch (err) { say($('fmsg'), ERR(err), 'err'); }
+  busy(e.target, false);
+});
+
+/* 用信裡的連結重設 */
+let RESET = '';
+$('resetp').addEventListener('submit', async e => {
+  e.preventDefault();
+  const a = $('rnew').value, b = $('rnew2').value;
+  if (a !== b) { say($('rmsg'), '兩次輸入的新借閱碼不一樣。', 'err'); return; }
+  busy(e.target, true); say($('rmsg'), '設定中…');
+  try {
+    const d = await api({ action: 'resetPin', reset: RESET, newPin: a });
+    RESET = ''; $('rnew').value = $('rnew2').value = '';
+    history.replaceState(null, '', location.pathname);
+    me = null; save();
+    pane('login'); $('code').value = d.code || ''; $('pin').focus();
+    say($('lmsg'), '借閱碼已重設，請用新的借閱碼登入。', 'ok');
+  } catch (err) { say($('rmsg'), ERR(err), 'err'); }
+  busy(e.target, false);
+});
+
+/* 更換借閱碼（每月 2 次） */
+$('to-chg').addEventListener('click', () => {
+  const f = $('chg'); f.hidden = !f.hidden; say($('cmsg'), '');
+  $('left').textContent = pinLeft == null ? '' : pinLeft > 0 ? `這個月還可以換 ${pinLeft} 次` : '這個月的次數已經用完';
+  if (!f.hidden) $('cold').focus();
+});
+$('chg-x').addEventListener('click', () => { $('chg').hidden = true; });
+$('chg').addEventListener('submit', async e => {
+  e.preventDefault();
+  const o = $('cold').value.trim(), a = $('cnew').value, b = $('cnew2').value;
+  if (!o) { say($('cmsg'), '請輸入目前的借閱碼。', 'err'); return; }
+  if (a !== b) { say($('cmsg'), '兩次輸入的新借閱碼不一樣。', 'err'); return; }
+  if (!me) { pane('login'); return; }
+  busy(e.target, true); say($('cmsg'), '更換中…');
+  try {
+    const keep = me.keep !== false;
+    const d = await api({ action: 'changePin', token: me.token, oldPin: o, newPin: a, remember: keep, session: !keep });
+    pinLeft = d.left;
+    if (d.token) { me = { code: d.code, name: d.name, token: d.token, keep }; save(); }
+    else { me = null; save(); }
+    ['cold', 'cnew', 'cnew2'].forEach(id => { $(id).value = ''; });
+    $('chg').hidden = true; say($('cmsg'), '');
+    say($('amsg'), `借閱碼已更換，確認信已寄到你的信箱。這個月還可以換 ${d.left} 次。`, 'ok');
+    if (!me) { pane('login'); $('code').value = d.code; }
+  } catch (err) {
+    say($('cmsg'), ERR(err), 'err');
+    if (/登入已失效/.test(err.message)) { me = null; save(); pane('login'); }
+  }
+  busy(e.target, false);
+});
+
+function route() {
+  const hp = new URLSearchParams(location.hash.slice(1));
+  if (hp.get('reset')) { RESET = hp.get('reset'); say($('rmsg'), ''); pane('resetp'); return true; }
+  if (hp.has('forgot')) { say($('fmsg'), ''); pane('forgotp'); return true; }
+  return false;
+}
+addEventListener('hashchange', () => { if (API) route(); });
 if (!API) { $('login').hidden = false; $('login').innerHTML = '<p class="empty">借閱功能尚未開放。</p>'; }
-else if (me) { $('app').hidden = true; load({ token: me.token }, $('amsg')).then(ok => { if (!ok && !me) showLogin(); else if (!ok) { $('app').hidden = false; } }); }
-else showLogin();
+else if (route()) {}
+else if (me) { load({ token: me.token }, $('amsg')).then(ok => { if (!ok && me) pane('app'); }); }
+else pane('login');
 </script>
 </body>
 </html>

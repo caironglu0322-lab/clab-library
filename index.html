@@ -260,6 +260,7 @@ footer .wrap{grid-template-columns:minmax(0,1fr)}
 .bdlg .opt{font-weight:500;color:var(--mute)}
 .bdlg .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .bdlg .newacc{margin:14px 0 0;font-size:14px;color:var(--mute)}
+.bdlg .newacc a{color:var(--acc);font-weight:700}
 .bdlg .newacc button{border:0;background:none;color:var(--acc);font:inherit;font-weight:700;cursor:pointer;padding:4px 0}
 .bdlg .fine{font-size:13px;color:var(--mute);line-height:1.6;margin:14px 0 0}
 .bdlg .who{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px;font-size:14px;color:var(--mute)}
@@ -688,9 +689,10 @@ function readURL() {
   $('q').value = state.q;
   state.shown = firstPage();
   RET = p.get('ret') || '';
+  APPLY = p.has('apply');
   return p.get('book');
 }
-let RET = '';
+let RET = '', APPLY = false;
 
 
 /* ---------- location ---------- */
@@ -860,10 +862,12 @@ addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(() => { bui
 const API = String(CFG.borrowApiUrl || '').trim();
 const LIMIT_TXT = '每人最多借 5 件，借期一個月';
 let me = null;
-try { me = JSON.parse(localStorage.getItem('clab-me') || 'null'); } catch (e) {}
+// 和「我的借閱」頁共用登入：勾「記住我」存在這台裝置（180 天），沒勾只存在這個分頁（關掉就登出）。只存系統發的登入憑證，不存借閱碼
+try { me = JSON.parse(localStorage.getItem('clab-me') || sessionStorage.getItem('clab-me') || 'null'); } catch (e) {}
 // 舊版曾把借閱碼存在瀏覽器裡；沒有憑證的舊資料一律清掉
 if (me && !me.token) { me = null; try { localStorage.removeItem('clab-me'); } catch (e) {} }
-const forget = () => { const t = me && me.token; me = null; try { localStorage.removeItem('clab-me'); } catch (e) {} if (t && API) api({ action: 'logout', token: t }).catch(() => {}); };
+const clearMe = () => { try { localStorage.removeItem('clab-me'); sessionStorage.removeItem('clab-me'); } catch (e) {} };
+const forget = () => { const t = me && me.token; me = null; clearMe(); if (t && API) api({ action: 'logout', token: t }).catch(() => {}); };
 const BAD_LOGIN = /借閱碼不正確|登入已失效/;
 async function api(body) {
   const r = await fetch(API, { method: 'POST', body: JSON.stringify(body) });
@@ -903,9 +907,9 @@ function closeBo() { $('bo').classList.remove('on'); syncInert(); if (boFocus) b
 function loginFields() {
   if (me) return `<div class="who"><span>借閱人：<b>${esc(me.name || me.code)}</b>（${esc(me.code)}）</span><button id="b-swap" type="button">不是我</button></div>`;
   return `<label for="b-code">代號</label><input type="text" id="b-code" autocomplete="username" autocapitalize="characters">
-    <label for="b-pin">借閱碼</label><input type="password" id="b-pin" inputmode="numeric" autocomplete="current-password">
+    <label for="b-pin">借閱碼</label><input type="password" id="b-pin" autocomplete="current-password" autocapitalize="off" spellcheck="false">
     <label class="rem"><input type="checkbox" id="b-rem"> 在這台裝置記住我（只在自己的手機或電腦勾選）</label>
-    <p class="newacc">還沒有借閱帳號？<button type="button" id="b-apply">線上申請 →</button></p>`;
+    <p class="newacc"><a href="mine.html#forgot">忘記借閱碼？</a>　還沒有借閱帳號？<button type="button" id="b-apply">線上申請 →</button></p>`;
 }
 /* ---------- apply for an account ---------- */
 function applyForm() {
@@ -914,6 +918,7 @@ function applyForm() {
       <label for="a-name">姓名</label><input type="text" id="a-name" maxlength="30" autocomplete="name" required>
       <label for="a-email">Email</label><input type="email" id="a-email" maxlength="100" autocomplete="email" inputmode="email" required>
       <label for="a-dept">部門或單位</label><input type="text" id="a-dept" maxlength="40" autocomplete="organization-title" required>
+      <label for="a-code">想用的登入代號 <span class="opt">（3–12 個英文字母或數字，例如名字縮寫 WANGXM，登入時用）</span></label><input type="text" id="a-code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
       <label for="a-note">備註 <span class="opt">（選填，例如實習期間、合作計畫）</span></label><textarea id="a-note" maxlength="200" rows="2"></textarea>
       <div class="hp" aria-hidden="true"><label for="a-web">網站</label><input type="text" id="a-web" tabindex="-1" autocomplete="off"></div>
       <div class="act"><button class="go" type="submit">送出申請</button><button class="tb-btn" type="button" id="b-cancel">取消</button></div>
@@ -923,25 +928,26 @@ function applyForm() {
 }
 async function submitApply(f) {
   const v = id => $(id).value.trim(), msg = $('b-msg'), btn = f.querySelector('[type=submit]');
-  const body = { action: 'apply', name: v('a-name'), email: v('a-email'), dept: v('a-dept'), note: v('a-note'), website: $('a-web').value };
-  const bad = !body.name ? '請填寫姓名。' : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email) ? '請填寫正確的 Email。' : !body.dept ? '請填寫部門或單位。' : '';
+  const body = { action: 'apply', name: v('a-name'), email: v('a-email'), dept: v('a-dept'), code: v('a-code').toUpperCase(), note: v('a-note'), website: $('a-web').value };
+  const bad = !body.name ? '請填寫姓名。' : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email) ? '請填寫正確的 Email。' : !body.dept ? '請填寫部門或單位。' : !/^[A-Z0-9]{3,12}$/.test(body.code) ? '登入代號請用 3–12 個英文字母或數字（不能有空格或符號）。' : '';
   if (bad) { msg.className = 'msg err'; msg.textContent = bad; return; }
   btn.disabled = true; msg.className = 'msg'; msg.textContent = '送出中…';
   try {
     await api(body);
-    openBo(`<h2 id="b-title">申請已送出</h2><p class="lead">謝謝！管理員核准後，代號和借閱碼會寄到 <b>${esc(body.email)}</b>。通常一到兩個工作天內會處理，沒收到的話請看看垃圾郵件匣，或直接洽圖書館管理員。</p>
+    openBo(`<h2 id="b-title">申請已送出</h2><p class="lead">謝謝！管理員核准後，登入代號（${esc(body.code)}）和借閱碼會寄到 <b>${esc(body.email)}</b>。通常一到兩個工作天內會處理，沒收到的話請看看垃圾郵件匣，或直接洽圖書館管理員。</p>
       <div class="act"><button class="go" type="button" id="b-done">好</button></div>`);
   } catch (e) { msg.className = 'msg err'; msg.textContent = e.message === 'Failed to fetch' ? '連不上借閱系統，請稍後再試。' : e.message; btn.disabled = false; }
 }
 function creds() {
   if (me) return { token: me.token };
-  return { code: $('b-code').value.trim().toUpperCase(), pin: $('b-pin').value.trim(), remember: !!($('b-rem') && $('b-rem').checked) };
+  const rem = !!($('b-rem') && $('b-rem').checked);
+  return { code: $('b-code').value.trim().toUpperCase(), pin: $('b-pin').value.trim(), remember: rem, session: !rem };
 }
 const hasCreds = c => !!(c.token || (c.code && c.pin));
-// 記住我：只存系統發的登入憑證，不存借閱碼
+// 登入後保留系統發的憑證（不存借閱碼）：勾記住我放 localStorage，沒勾放 sessionStorage
 function remember(c, d) {
-  if (me) { me.name = d.name; } else if (d.token) { me = { code: d.code || c.code, name: d.name, token: d.token }; } else return;
-  try { localStorage.setItem('clab-me', JSON.stringify(me)); } catch (e) {}
+  if (me) { me.name = d.name; } else if (d.token) { me = { code: d.code || c.code, name: d.name, token: d.token, keep: !!c.remember }; } else return;
+  try { clearMe(); (me.keep === false ? sessionStorage : localStorage).setItem('clab-me', JSON.stringify(me)); } catch (e) {}
 }
 function loanList(d) {
   const pend = d.pending || [];
@@ -1018,11 +1024,6 @@ function borrowForm(i) {
     <div class="act"><button class="go" type="submit">確認借閱</button><button class="tb-btn" type="button" id="b-cancel">取消</button></div>
     <p class="msg" id="b-msg" role="status"></p></form>`);
 }
-function mineForm() {
-  openBo(`<h2 id="b-title">我的借閱</h2><p class="lead">輸入代號與借閱碼，查看你借了哪些館藏、什麼時候到期。</p>
-    <form id="m-form">${loginFields()}<div class="act"><button class="go" type="submit">查詢</button></div><p class="msg" id="b-msg" role="status"></p></form><div id="m-list"></div>`);
-  if (me) $('m-form').requestSubmit();
-}
 async function submitBorrow(f) {
   const o = items[+f.dataset.i], c = creds(), msg = $('b-msg'), btn = f.querySelector('[type=submit]');
   if (!hasCreds(c)) { msg.className = 'msg err'; msg.textContent = '請輸入代號與借閱碼。'; return; }
@@ -1041,24 +1042,8 @@ async function submitBorrow(f) {
     btn.disabled = false;
   }
 }
-async function submitMine(f) {
-  const c = creds(), msg = $('b-msg'), btn = f.querySelector('[type=submit]');
-  if (!hasCreds(c)) { msg.className = 'msg err'; msg.textContent = '請輸入代號與借閱碼。'; return; }
-  btn.disabled = true; msg.className = 'msg'; msg.textContent = '查詢中…';
-  try {
-    const d = await api({ action: 'mine', ...c });
-    remember(c, d);
-    msg.className = 'msg okm'; msg.textContent = `${d.name} 你好`;
-    $('m-list').innerHTML = loanList(d);
-  } catch (e) {
-    msg.className = 'msg err'; msg.textContent = e.message === 'Failed to fetch' ? '連不上借閱系統，請稍後再試。' : e.message;
-    if (BAD_LOGIN.test(e.message) && me) forget();
-  }
-  btn.disabled = false;
-}
 document.addEventListener('submit', e => {
   if (e.target.id === 'b-form') { e.preventDefault(); submitBorrow(e.target); }
-  if (e.target.id === 'm-form') { e.preventDefault(); submitMine(e.target); }
   if (e.target.id === 'a-form') { e.preventDefault(); submitApply(e.target); }
   if (e.target.id === 'r-login') { e.preventDefault(); retStep1(e.target); }
   if (e.target.id === 'r-form') { e.preventDefault(); retSubmit(e.target); }
@@ -1067,11 +1052,11 @@ document.addEventListener('click', e => {
   const id = e.target.id;
   if (id === 'd-borrow') borrowForm(cur);
   else if (id === 'b-x' || id === 'bo' || id === 'b-cancel' || id === 'b-done') closeBo();
-  else if (id === 'my-btn' || id === 'f-my') mineForm();
+  else if (id === 'my-btn' || id === 'f-my') location.href = 'mine.html';
   else if (id === 'b-apply' || id === 'f-apply') applyForm();
   else if (id === 'b-swap') {
     forget();
-    const f = e.target.closest('form'); if (f.id === 'b-form') borrowForm(+f.dataset.i); else if (f.id === 'r-login') openReturn(BOX); else mineForm();
+    const f = e.target.closest('form'); if (f.id === 'b-form') borrowForm(+f.dataset.i); else if (f.id === 'r-login') openReturn(BOX); else location.href = 'mine.html';
   }
 });
 if (API) {
@@ -1099,6 +1084,7 @@ load().then(() => {
   if (book) { const i = items.findIndex(o => o.id === book); if (i > -1) openDetail(i); }
   liveStatus();
   if (RET && API) openReturn(RET);
+  else if (APPLY && API) applyForm();
 }).catch(e => {
   $('f-all').textContent = '!';
   $('res-n').textContent = '館藏資料載入失敗，請重新整理頁面。';

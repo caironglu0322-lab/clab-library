@@ -140,8 +140,8 @@ function draw() {
   $('n-apps').textContent = A.length ? `　${A.length} 筆待審核` : '';
   let nc = data.nextCode || '';
   $('apps').innerHTML = A.map((a, k) => {
-    const sug = k ? bump(nc, k) : nc;
-    return `<div class="ac"><div><b>${esc(a.name)}</b>　${esc(a.dept)}<small>${esc(a.email)}・${esc(a.at)} 申請</small></div>
+    const sug = a.want || (k ? bump(nc, k) : nc);
+    return `<div class="ac"><div><b>${esc(a.name)}</b>　${esc(a.dept)}<small>${esc(a.email)}・${esc(a.at)} 申請${a.want ? `・希望代號 ${esc(a.want)}（可改）` : ''}</small></div>
       <div class="row"><label>代號 <input value="${esc(sug)}" data-code="${esc(a.app)}" maxlength="12" autocomplete="off" aria-label="${esc(a.name)} 的代號"></label><button type="button" data-approve="${esc(a.app)}">核准</button><button class="no" type="button" data-reject="${esc(a.app)}">拒絕</button></div>
       ${a.note ? `<p class="note">備註：${esc(a.note)}</p>` : ''}</div>`;
   }).join('') || '<p style="margin:0;color:var(--mute)">目前沒有待審核的申請。</p>';
